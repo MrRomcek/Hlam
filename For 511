@@ -1,0 +1,448 @@
+Отлично! Используя MVVM Toolkit (CommunityToolkit.MVVM), код становится значительно чище и лаконичнее. Вот полная реализация навигации с передачей данных для вашего аниме-плеера.
+
+1. Установка NuGet пакетов
+bash
+dotnet add package CommunityToolkit.Mvvm
+2. Базовый ViewModel (с поддержкой Avalonia)
+csharp
+using CommunityToolkit.Mvvm.ComponentModel;
+
+namespace AnimePlayer.ViewModels
+{
+    public class ViewModelBase : ObservableObject
+    {
+        // ObservableObject уже реализует INotifyPropertyChanged
+        // Ничего дополнительно писать не нужно!
+    }
+}
+3. Модели данных
+csharp
+using System.Collections.ObjectModel;
+
+namespace AnimePlayer.Models
+{
+    public class Anime
+    {
+        public int Id { get; set; }
+        public string Title { get; set; } = string.Empty;
+        public string Description { get; set; } = string.Empty;
+        public string ImageUrl { get; set; } = string.Empty;
+        public ObservableCollection<Episode> Episodes { get; set; } = new();
+    }
+
+    public class Episode
+    {
+        public int EpisodeNumber { get; set; }
+        public string Title { get; set; } = string.Empty;
+        public string VideoUrl { get; set; } = string.Empty;
+        public string PreviewUrl { get; set; } = string.Empty;
+    }
+}
+4. Главная ViewModel (MainWindowViewModel)
+csharp
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using AnimePlayer.Models;
+
+namespace AnimePlayer.ViewModels
+{
+    public partial class MainWindowViewModel : ViewModelBase
+    {
+        // ObservableProperty автоматически создаст свойство CurrentPage
+        [ObservableProperty]
+        private ViewModelBase _currentPage = null!;
+
+        public MainWindowViewModel()
+        {
+            // Создаем главную страницу и передаем метод навигации
+            CurrentPage = new CatalogViewModel(NavigateToDetail);
+        }
+
+        // Переход на страницу деталей
+        private void NavigateToDetail(Anime selectedAnime)
+        {
+            CurrentPage = new DetailViewModel(selectedAnime, NavigateToPlayer);
+        }
+
+        // Переход на страницу плеера
+        private void NavigateToPlayer(Episode episode)
+        {
+            CurrentPage = new PlayerViewModel(episode);
+        }
+        
+        // Опционально: кнопка "Назад" (если нужна история)
+        [RelayCommand]
+        private void GoBack()
+        {
+            // Простая реализация - можно хранить стек страниц
+            // Для демонстрации просто возвращаемся к каталогу
+            if (CurrentPage is DetailViewModel)
+            {
+                // Здесь нужна логика возврата к каталогу с сохранением состояния
+                // Для простого примера просто создаем новый CatalogViewModel
+                CurrentPage = new CatalogViewModel(NavigateToDetail);
+            }
+        }
+    }
+}
+5. Страница каталога (CatalogViewModel)
+csharp
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using AnimePlayer.Models;
+using System.Collections.ObjectModel;
+
+namespace AnimePlayer.ViewModels
+{
+    public partial class CatalogViewModel : ViewModelBase
+    {
+        private readonly Action<Anime> _navigateToDetail;
+        
+        [ObservableProperty]
+        private bool _isLoading;
+        
+        [ObservableProperty]
+        private string _searchText = string.Empty;
+        
+        public ObservableCollection<Anime> AnimeList { get; } = new();
+        public ObservableCollection<Anime> FilteredAnimeList { get; } = new();
+
+        public CatalogViewModel(Action<Anime> navigateToDetail)
+        {
+            _navigateToDetail = navigateToDetail;
+            LoadAnimeAsync(); // Асинхронная загрузка данных
+        }
+
+        // Асинхронная команда для загрузки
+        [RelayCommand]
+        private async Task LoadAnimeAsync()
+        {
+            IsLoading = true;
+            await Task.Delay(500); // Имитация загрузки из API
+            
+            // Мок-данные
+            var animeList = new List<Anime>
+            {
+                new Anime 
+                { 
+                    Id = 1, 
+                    Title = "Атака Титанов", 
+                    Description = "Захватывающая история о борьбе человечества с гигантскими существами...",
+                    Episodes = new ObservableCollection<Episode>
+                    {
+                        new Episode { EpisodeNumber = 1, Title = "Тебе, спустя 2000 лет", VideoUrl = "ep1.mp4" },
+                        new Episode { EpisodeNumber = 2, Title = "Тот самый день", VideoUrl = "ep2.mp4" }
+                    }
+                },
+                new Anime 
+                { 
+                    Id = 2, 
+                    Title = "Ванпанчмен", 
+                    Description = "Сайтама — герой, способный победить любого врага с одного удара...",
+                    Episodes = new ObservableCollection<Episode>()
+                }
+            };
+            
+            foreach (var anime in animeList)
+                AnimeList.Add(anime);
+            
+            // Применяем фильтрацию
+            ApplyFilter();
+            
+            IsLoading = false;
+        }
+        
+        // Фильтрация по поиску (автоматически срабатывает при изменении SearchText)
+        partial void OnSearchTextChanged(string value)
+        {
+            ApplyFilter();
+        }
+        
+        private void ApplyFilter()
+        {
+            FilteredAnimeList.Clear();
+            var filtered = AnimeList.Where(a => 
+                string.IsNullOrWhiteSpace(SearchText) || 
+                a.Title.Contains(SearchText, StringComparison.OrdinalIgnoreCase));
+            
+            foreach (var anime in filtered)
+                FilteredAnimeList.Add(anime);
+        }
+        
+        // Команда открытия деталей (принимает параметр)
+        [RelayCommand]
+        private void OpenDetails(Anime anime)
+        {
+            if (anime != null)
+                _navigateToDetail(anime);
+        }
+    }
+}
+6. Страница деталей (DetailViewModel)
+csharp
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using AnimePlayer.Models;
+
+namespace AnimePlayer.ViewModels
+{
+    public partial class DetailViewModel : ViewModelBase
+    {
+        private readonly Action<Episode> _navigateToPlayer;
+        
+        [ObservableProperty]
+        private Anime _currentAnime = null!;
+        
+        [ObservableProperty]
+        private Episode? _selectedEpisode;
+        
+        [ObservableProperty]
+        private bool _isDescriptionExpanded;
+
+        public DetailViewModel(Anime anime, Action<Episode> navigateToPlayer)
+        {
+            CurrentAnime = anime;
+            _navigateToPlayer = navigateToPlayer;
+        }
+        
+        // Команда для воспроизведения выбранного эпизода
+        [RelayCommand]
+        private void PlayEpisode(Episode episode)
+        {
+            if (episode != null)
+                _navigateToPlayer(episode);
+        }
+        
+        // Команда для добавления в избранное (дополнительный функционал)
+        [RelayCommand]
+        private void AddToFavorites()
+        {
+            // Логика добавления в избранное
+        }
+        
+        // При изменении выбранного эпизода (если используете ListBox/ListView)
+        partial void OnSelectedEpisodeChanged(Episode? value)
+        {
+            if (value != null)
+                PlayEpisode(value);
+        }
+    }
+}
+7. Страница плеера (PlayerViewModel)
+csharp
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using AnimePlayer.Models;
+
+namespace AnimePlayer.ViewModels
+{
+    public partial class PlayerViewModel : ViewModelBase
+    {
+        [ObservableProperty]
+        private Episode _currentEpisode = null!;
+        
+        [ObservableProperty]
+        private bool _isPlaying;
+        
+        [ObservableProperty]
+        private double _currentPosition; // Текущая позиция в секундах
+        
+        [ObservableProperty]
+        private double _volume = 1.0;
+        
+        [ObservableProperty]
+        private bool _isMuted;
+
+        public PlayerViewModel(Episode episode)
+        {
+            CurrentEpisode = episode;
+        }
+        
+        [RelayCommand]
+        private void Play() => IsPlaying = true;
+        
+        [RelayCommand]
+        private void Pause() => IsPlaying = false;
+        
+        [RelayCommand]
+        private void Stop()
+        {
+            IsPlaying = false;
+            CurrentPosition = 0;
+        }
+        
+        [RelayCommand]
+        private void ToggleMute()
+        {
+            IsMuted = !IsMuted;
+            Volume = IsMuted ? 0 : 1;
+        }
+        
+        [RelayCommand]
+        private void Seek(double seconds)
+        {
+            CurrentPosition = Math.Clamp(seconds, 0, CurrentEpisode.Duration); // Duration нужно добавить в модель
+        }
+    }
+}
+8. XAML разметка с использованием ViewLocator
+App.axaml (регистрируем ViewLocator глобально):
+
+xml
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="AnimePlayer.App">
+    
+    <Application.Styles>
+        <FluentTheme />
+    </Application.Styles>
+    
+    <Application.DataTemplates>
+        <local:ViewLocator />
+    </Application.DataTemplates>
+</Application>
+MainWindow.axaml:
+
+xml
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:AnimePlayer.Views"
+        x:Class="AnimePlayer.Views.MainWindow"
+        Title="Anime Player"
+        Width="1024" Height="768">
+    
+    <!-- TransitioningContentControl с анимацией -->
+    <TransitioningContentControl Content="{Binding CurrentPage}">
+        <TransitioningContentControl.PageTransition>
+            <PageSlide Orientation="Horizontal" Duration="0:00:00.300"/>
+        </TransitioningContentControl.PageTransition>
+    </TransitioningContentControl>
+    
+</Window>
+9. ViewLocator (автоматический поиск View)
+csharp
+using System;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using AnimePlayer.ViewModels;
+
+namespace AnimePlayer
+{
+    public class ViewLocator : IDataTemplate
+    {
+        public Control Build(object? data)
+        {
+            if (data is null)
+                return new TextBlock { Text = "No data" };
+            
+            // Получаем имя типа (CatalogViewModel -> CatalogView)
+            var viewModelType = data.GetType();
+            var viewName = viewModelType.FullName!.Replace("ViewModel", "View");
+            var viewType = Type.GetType(viewName);
+            
+            if (viewType != null)
+            {
+                return (Control)Activator.CreateInstance(viewType)!;
+            }
+            
+            // Если View не найден, показываем отладочную информацию
+            return new TextBlock 
+            { 
+                Text = $"View not found: {viewName}\nViewModel: {viewModelType.Name}",
+                Foreground = Avalonia.Media.Brushes.Red
+            };
+        }
+
+        public bool Match(object? data) => data is ViewModelBase;
+    }
+}
+10. Пример простого представления (CatalogView.axaml)
+xml
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="AnimePlayer.Views.CatalogView">
+    
+    <Design.DataContext>
+        <vm:CatalogViewModel />
+    </Design.DataContext>
+    
+    <Grid RowDefinitions="Auto,*">
+        <!-- Поисковая строка -->
+        <TextBox Grid.Row="0" 
+                 Text="{Binding SearchText}"
+                 Watermark="Поиск аниме..."
+                 Margin="10">
+            <TextBox.Styles>
+                <Style Selector="TextBox">
+                    <Setter Property="Margin" Value="10,5"/>
+                </Style>
+            </TextBox.Styles>
+        </TextBox>
+        
+        <!-- Список карточек -->
+        <ScrollViewer Grid.Row="1">
+            <ItemsControl ItemsSource="{Binding FilteredAnimeList}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Background="Gray" 
+                                CornerRadius="8" 
+                                Margin="10" 
+                                Width="200"
+                                Cursor="Hand">
+                            <Border.Styles>
+                                <Style Selector="Border:pointerover">
+                                    <Setter Property="Background" Value="DarkGray"/>
+                                </Style>
+                            </Border.Styles>
+                            
+                            <StackPanel>
+                                <!-- Превью аниме -->
+                                <Image Source="{Binding ImageUrl}" 
+                                       Height="280" 
+                                       Stretch="UniformToFill"/>
+                                
+                                <!-- Название -->
+                                <TextBlock Text="{Binding Title}" 
+                                           FontSize="16" 
+                                           FontWeight="Bold"
+                                           TextAlignment="Center"
+                                           Margin="5"/>
+                                
+                                <!-- Кнопка открытия -->
+                                <Button Content="Подробнее" 
+                                        Margin="5"
+                                        Command="{Binding $parent[ItemsControl].DataContext.OpenDetailsCommand}"
+                                        CommandParameter="{Binding}"/>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+    </Grid>
+</UserControl>
+Ключевые особенности использования MVVM Toolkit:
+[ObservableProperty] - автоматически генерирует свойство и вызов OnPropertyChanged
+
+[RelayCommand] - создает команду из метода (синхронного или асинхронного)
+
+ObservableObject - базовый класс, уже реализующий INotifyPropertyChanged
+
+[ObservableProperty] создает чувствительные к регистру свойства (например, из _currentPage делает CurrentPage)
+
+Поток данных:
+text
+CatalogViewModel.OpenDetails(Anime) 
+    ↓ вызывает _navigateToDetail(anime)
+MainWindowViewModel.NavigateToDetail(Anime)
+    ↓ создает DetailViewModel(anime, NavigateToPlayer)
+MainWindowViewModel.CurrentPage = DetailViewModel
+    ↓ автоматически обновляет UI
+TransitioningContentControl показывает DetailView с данными аниме
+Это чистая MVVM-архитектура без нарушения паттерна: ViewModel ничего не знают о View, вся навигация идет через делегаты, а ViewLocator сам подбирает нужное предст
